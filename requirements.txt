@@ -1,0 +1,22 @@
+# 运行时依赖 (Python 3.11+)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+jinja2>=3.1
+pydantic>=2.0
+
+# Phase 1: HTML 解析 + 中文分词 + BM25
+beautifulsoup4>=4.12
+lxml>=5.0
+jieba>=0.42
+rank-bm25>=0.2.2
+
+# Phase 2: vLLM 嵌入服务客户端 + 向量计算
+httpx>=0.27
+numpy>=1.26
+
+# Phase 3: 进度条 (Doc2Query 离线脚本用)
+rich>=13.0
+
+# 测试
+pytest>=8.0
+pytest-asyncio>=0.23

@@ -1,0 +1,19 @@
+{
+  "doc_id": "sop-006",
+  "title": "数据平台 On-Call SOP",
+  "model": "moonshot-v1-32k",
+  "generated_at": "2026-05-14T16:56:06",
+  "n_requested": 10,
+  "queries": [
+    "数据平台怎么又宕机了",
+    "Hadoop集群资源不足怎么办",
+    "Flink任务消费延迟怎么处理",
+    "Kafka集群Broker下线了",
+    "HDFS存储满了怎么扩容",
+    "数据报表没按时出来",
+    "HDFS NameNode挂了怎么办",
+    "实时任务反压严重怎么搞",
+    "数据质量出问题了",
+    "集群监控指标异常了"
+  ]
+}

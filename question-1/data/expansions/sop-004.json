@@ -1,0 +1,19 @@
+{
+  "doc_id": "sop-004",
+  "title": "SRE基础设施 On-Call SOP",
+  "model": "moonshot-v1-32k",
+  "generated_at": "2026-05-14T16:55:45",
+  "n_requested": 10,
+  "queries": [
+    "服务器挂了",
+    "集群宕机了怎么办",
+    "K8s节点状态异常",
+    "Etcd集群出问题了",
+    "Ingress网关过载了",
+    "CI/CD流水线全失败了",
+    "云资源配额用完了",
+    "怎么升级SRE故障",
+    "禁止的操作有哪些",
+    "监控告警不响了"
+  ]
+}

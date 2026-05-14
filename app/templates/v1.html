@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ title }}</title>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <style>
+    body { font-family: -apple-system, system-ui, "Microsoft YaHei", sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.4rem; }
+    input[type="search"] { width: 100%; padding: 0.6rem; font-size: 1rem; box-sizing: border-box; }
+    .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
+    .hit { border-bottom: 1px solid #eee; padding: 0.8rem 0; }
+    .hit-title { font-weight: 600; }
+    .hit-id { color: #888; font-size: 0.8rem; margin-left: 0.4rem; }
+    .hit-score { color: #28a; font-size: 0.8rem; float: right; }
+    .hit-snippet { color: #444; margin-top: 0.3rem; font-size: 0.95rem; }
+    .empty { color: #999; padding: 1rem 0; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <p class="meta">基于 jieba 分词 + BM25 的关键词检索。{{ phase }}</p>
+  <input
+    type="search"
+    name="q"
+    placeholder="输入关键词，如 OOM / 故障 / CDN"
+    hx-get="/{{ phase }}/search"
+    hx-trigger="input changed delay:200ms, search"
+    hx-target="#results"
+    hx-swap="innerHTML"
+    hx-headers='{"Accept": "text/html"}'
+    autofocus
+  />
+  <div id="results"></div>
+  <script>
+    // BM25 接口默认返回 JSON; 用一个轻量适配把 JSON 渲染为列表 HTML
+    document.body.addEventListener('htmx:beforeRequest', (e) => {
+      e.detail.xhr.setRequestHeader('Accept', 'application/json');
+    });
+    document.body.addEventListener('htmx:beforeSwap', (e) => {
+      try {
+        const data = JSON.parse(e.detail.xhr.responseText);
+        if (!data.results || data.results.length === 0) {
+          e.detail.serverResponse = '<div class="empty">无匹配结果</div>';
+          return;
+        }
+        e.detail.serverResponse = data.results.map(r =>
+          `<div class="hit">
+             <span class="hit-score">${r.score.toFixed(3)}</span>
+             <span class="hit-title">${escapeHtml(r.title)}</span>
+             <span class="hit-id">${escapeHtml(r.id)}</span>
+             <div class="hit-snippet">${escapeHtml(r.snippet)}</div>
+           </div>`
+        ).join('');
+      } catch (err) { /* leave as-is */ }
+    });
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+  </script>
+</body>
+</html>

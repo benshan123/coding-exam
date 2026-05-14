@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ title }}</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, system-ui, "Microsoft YaHei", sans-serif; margin: 0; color: #222; height: 100vh; display: flex; flex-direction: column; }
+    header { padding: 0.6rem 1rem; background: #f5f5f7; border-bottom: 1px solid #e5e5e7; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 1rem; margin: 0; }
+    header .meta { color: #888; font-size: 0.78rem; }
+    main { flex: 1; display: grid; grid-template-columns: 7fr 3fr; min-height: 0; }
+    #chat { padding: 1rem; overflow-y: auto; border-right: 1px solid #e5e5e7; }
+    #trace { padding: 0.6rem; overflow-y: auto; background: #fafafa; font-family: ui-monospace, "Consolas", monospace; font-size: 0.78rem; }
+    .msg { margin-bottom: 1rem; padding: 0.5rem 0.7rem; border-radius: 6px; max-width: 90%; }
+    .msg.user { background: #e6f0ff; margin-left: auto; }
+    .msg.assistant { background: #f0f0f0; }
+    .msg.error { background: #fde2e2; color: #a01010; }
+    .msg-meta { color: #888; font-size: 0.7rem; margin-bottom: 0.2rem; }
+    .msg-body p { margin: 0.25rem 0; }
+    .msg-body code { background: rgba(0,0,0,0.06); padding: 0 0.2rem; border-radius: 3px; }
+    .msg-body pre { background: rgba(0,0,0,0.06); padding: 0.5rem; border-radius: 4px; overflow-x: auto; }
+    footer { padding: 0.5rem 1rem; border-top: 1px solid #e5e5e7; background: #fff; display: flex; gap: 0.5rem; }
+    footer input { flex: 1; padding: 0.5rem; font-size: 0.95rem; border: 1px solid #ccc; border-radius: 4px; }
+    footer button { padding: 0.5rem 1rem; background: #2870ed; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    footer button:disabled { background: #999; cursor: not-allowed; }
+    .trace-step { border-left: 2px solid #ccc; padding: 0.25rem 0 0.25rem 0.5rem; margin-bottom: 0.5rem; }
+    .trace-step.candidate { border-color: #2870ed; }
+    .trace-step.tool_call { border-color: #ed8a28; }
+    .trace-step.tool_result { border-color: #28a745; }
+    .trace-step.tool_result.err { border-color: #c00; color: #a00; }
+    .trace-label { font-weight: 600; }
+    .trace-detail { color: #555; white-space: pre-wrap; word-break: break-all; }
+    .empty-state { color: #999; text-align: center; padding: 2rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ title }}</h1>
+    <div class="meta">
+      session: <span id="sid"></span> · approach B (implicit-RAG + readFile) ·
+      <a href="#" id="reset">清空会话</a>
+    </div>
+  </header>
+  <main>
+    <div id="chat">
+      <div class="empty-state">试试问: "服务 OOM 了怎么办？" / "P0 故障的响应流程是什么？"</div>
+    </div>
+    <div id="trace">
+      <div class="empty-state">工具调用 trace 会出现在这里</div>
+    </div>
+  </main>
+  <footer>
+    <input id="q" type="text" placeholder="输入 On-Call 问题, 回车发送" autofocus />
+    <button id="send">发送</button>
+  </footer>
+
+  <script>
+    const sid = "sess-" + Math.random().toString(36).slice(2, 10);
+    document.getElementById("sid").textContent = sid;
+
+    const chat = document.getElementById("chat");
+    const trace = document.getElementById("trace");
+    const q = document.getElementById("q");
+    const send = document.getElementById("send");
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c =>
+        ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function clearPlaceholder(el) {
+      const ph = el.querySelector(".empty-state");
+      if (ph) ph.remove();
+    }
+    function addMsg(role, body, isHtml=false) {
+      clearPlaceholder(chat);
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      const meta = role === "user" ? "你" : (role === "assistant" ? "Agent" : "错误");
+      div.innerHTML = `<div class="msg-meta">${meta}</div><div class="msg-body">${isHtml ? body : escapeHtml(body)}</div>`;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+    function addTrace(kind, label, detail, isError=false) {
+      clearPlaceholder(trace);
+      const div = document.createElement("div");
+      div.className = `trace-step ${kind}` + (isError ? " err" : "");
+      div.innerHTML = `<div class="trace-label">${escapeHtml(label)}</div>` +
+                      (detail ? `<div class="trace-detail">${escapeHtml(detail)}</div>` : "");
+      trace.appendChild(div);
+      trace.scrollTop = trace.scrollHeight;
+    }
+    function renderMd(text) {
+      try { return marked.parse(text || ""); } catch { return escapeHtml(text || ""); }
+    }
+
+    async function sendMessage() {
+      const text = q.value.trim();
+      if (!text) return;
+      q.value = "";
+      send.disabled = true;
+      addMsg("user", text);
+
+      let assistantDiv = null;
+      try {
+        const resp = await fetch("/v3/chat", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({session_id: sid, message: text}),
+        });
+        if (!resp.ok) {
+          const err = await resp.text();
+          addMsg("error", "HTTP " + resp.status + ": " + err);
+          return;
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, {stream: true});
+          // SSE 消息以 \n\n 分隔
+          let parts = buf.split("\n\n");
+          buf = parts.pop();
+          for (const part of parts) {
+            if (!part.trim()) continue;
+            let event = "", data = "";
+            for (const line of part.split("\n")) {
+              if (line.startsWith("event: ")) event = line.slice(7).trim();
+              else if (line.startsWith("data: ")) data += line.slice(6);
+            }
+            if (!event) continue;
+            let obj = {};
+            try { obj = JSON.parse(data); } catch {}
+            handleEvent(event, obj);
+          }
+        }
+      } catch (e) {
+        addMsg("error", String(e));
+      } finally {
+        send.disabled = false;
+        q.focus();
+      }
+
+      function handleEvent(event, data) {
+        if (event === "candidate") {
+          const lines = (data.candidates || []).map((c, i) =>
+            `${i+1}. ${c.fname}  [${c.title}]  score=${c.score}` +
+            (c.matched_heading ? `  · 命中段: ${c.matched_heading}` : ""));
+          addTrace("candidate", "🔍 检索候选 (top " + (data.candidates || []).length + ")",
+                   lines.length ? lines.join("\n") : "未检索到相关 SOP");
+        } else if (event === "tool_call") {
+          addTrace("tool_call", `📂 readFile("${data.fname}")`, "");
+        } else if (event === "tool_result") {
+          const summary = `${data.ok ? "✓" : "✗"} ${data.fname} · 共 ${data.chars} 字符` +
+                          (data.error ? `\n${data.error}` : "");
+          addTrace("tool_result", summary, data.preview || "", !data.ok);
+        } else if (event === "token") {
+          if (!assistantDiv) assistantDiv = addMsg("assistant", "", true);
+          assistantDiv.querySelector(".msg-body").innerHTML = renderMd(data.text || "");
+          chat.scrollTop = chat.scrollHeight;
+        } else if (event === "error") {
+          addMsg("error", data.message || JSON.stringify(data));
+        }
+      }
+    }
+
+    send.addEventListener("click", sendMessage);
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage(); });
+
+    document.getElementById("reset").addEventListener("click", async (e) => {
+      e.preventDefault();
+      await fetch("/v3/reset", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({session_id: sid}),
+      });
+      chat.innerHTML = '<div class="empty-state">会话已清空</div>';
+      trace.innerHTML = '<div class="empty-state">工具调用 trace 会出现在这里</div>';
+    });
+  </script>
+</body>
+</html>
